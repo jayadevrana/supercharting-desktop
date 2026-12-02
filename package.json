@@ -1,0 +1,97 @@
+{
+  "name": "supercharting-desktop",
+  "productName": "SuperCharting",
+  "version": "1.0.0",
+  "description": "SuperCharting desktop app for Windows and Linux",
+  "author": {
+    "name": "SuperCharting",
+    "email": "support@supercharting.com"
+  },
+  "homepage": "https://supercharting.com/download",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/policy.test.js",
+    "dist:win": "node scripts/build.js win",
+    "dist:linux": "node scripts/build.js linux",
+    "checksums": "node scripts/checksums.js"
+  },
+  "build": {
+    "appId": "com.supercharting.desktop",
+    "productName": "SuperCharting",
+    "copyright": "SuperCharting",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asar": true,
+    "afterPack": "scripts/fuses.js",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jayadevrana",
+        "repo": "supercharting-desktop",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "signAndEditExecutable": true,
+      "verifyUpdateCodeSignature": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "SuperCharting",
+      "artifactName": "SuperCharting-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "SuperCharting-Portable-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "maintainer": "SuperCharting <support@supercharting.com>",
+      "synopsis": "Charts, scripts and alerts",
+      "artifactName": "SuperCharting-${version}-${arch}.${ext}"
+    },
+    "deb": {
+      "artifactName": "SuperCharting-${version}-${arch}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "allowScripts": {
+    "electron@45.6.0": true,
+    "electron-winstaller@5.4.0": true
+  },
+  "overrides": {
+    "tar": "8.1.0"
+  }
+}

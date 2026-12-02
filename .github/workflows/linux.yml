@@ -1,0 +1,33 @@
+name: linux-build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - run: npm ci --allow-scripts=electron,electron-winstaller || npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libfuse2t64 rpm
+      - run: npm run dist:linux
+      - name: Launch test (AppImage starts, loads the site, stays up 25 s)
+        run: |
+          chmod +x release/SuperCharting-*-x86_64.AppImage
+          xvfb-run -a timeout 25 release/SuperCharting-*-x86_64.AppImage --no-sandbox > launch.log 2>&1; code=$?
+          cat launch.log | tail -20
+          test $code -eq 124   # 124 = still running when timeout stopped it
+      - name: deb metadata
+        run: for f in release/*.deb; do dpkg-deb -I "$f" | head -20; done
+      - run: cd release && sha256sum *.AppImage *.deb | tee SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: "release/*" }
+      - if: startsWith(github.ref, 'refs/tags/')
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release upload "${GITHUB_REF_NAME}" release/*.AppImage release/*.deb release/latest-linux*.yml release/SHA256SUMS-linux.txt --clobber
