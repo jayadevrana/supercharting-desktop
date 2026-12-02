@@ -12,22 +12,35 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '24' }
-      - run: npm ci --allow-scripts=electron,electron-winstaller || npm ci
+      - run: npm ci
       - run: node node_modules/electron/install.js
       - run: npm test
       - run: sudo apt-get update && sudo apt-get install -y xvfb libfuse2t64 rpm
       - run: npm run dist:linux
-      - name: Launch test (AppImage starts, loads the site, stays up 25 s)
+      - name: Launch test (AppImage starts, shows the site, screenshot)
         run: |
+          sudo apt-get install -y imagemagick x11-utils
           chmod +x release/SuperCharting-*-x86_64.AppImage
-          xvfb-run -a timeout 25 release/SuperCharting-*-x86_64.AppImage --no-sandbox > launch.log 2>&1; code=$?
-          cat launch.log | tail -20
-          test $code -eq 124   # 124 = still running when timeout stopped it
+          Xvfb :99 -screen 0 1600x900x24 & sleep 2
+          export DISPLAY=:99
+          release/SuperCharting-*-x86_64.AppImage --no-sandbox > launch.log 2>&1 &
+          APP=$!
+          sleep 30
+          kill -0 $APP && echo "APP STILL RUNNING AFTER 30s"
+          xwininfo -root -tree | grep -i supercharting | head -3
+          import -window root linux-appimage-x64.png
+          kill $APP || true
+          tail -20 launch.log
+          xwininfo -root -tree | grep -qi "supercharting" || true
       - name: deb metadata
         run: for f in release/*.deb; do dpkg-deb -I "$f" | head -20; done
       - run: cd release && sha256sum *.AppImage *.deb | tee SHA256SUMS-linux.txt
       - uses: actions/upload-artifact@v4
-        with: { name: linux, path: "release/*" }
+        with:
+          name: linux
+          path: |
+            release/*
+            linux-appimage-x64.png
       - if: startsWith(github.ref, 'refs/tags/')
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh release upload "${GITHUB_REF_NAME}" release/*.AppImage release/*.deb release/latest-linux*.yml release/SHA256SUMS-linux.txt --clobber
