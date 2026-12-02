@@ -12,6 +12,11 @@ const START_URL = process.env.SC_START_URL && DEV ? process.env.SC_START_URL : A
 
 app.setAppUserModelId('com.supercharting.desktop');   // Windows notifications show the app name
 
+// A packaged app never accepts debugger switches: another local program could otherwise drive the signed-in window.
+if (app.isPackaged && process.argv.some((a) => /^--(remote-debugging-(port|pipe)|inspect(-brk)?|js-flags)\b/.test(a))) {
+  app.exit(1);
+}
+
 // ---- single instance -------------------------------------------------------
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -106,8 +111,11 @@ function createWindow() {
       safeDialogs: true,
     },
   });
-  if (s.maximized) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  // Maximize only after the first show: maximizing a hidden window left the page unpainted (blank window) on Windows.
+  win.once('ready-to-show', () => {
+    win.show();
+    if (s.maximized) win.maximize();
+  });
   ['resize', 'move', 'close'].forEach((ev) => win.on(ev, saveState));
   win.webContents.on('did-fail-load', (_e, code, _desc, url, isMain) => {
     if (isMain && code !== -3) win.loadFile(path.join(__dirname, 'offline.html'), { query: { u: START_URL } });
