@@ -5,7 +5,8 @@
 const { app, BrowserWindow, Menu, Tray, Notification, session, shell, dialog, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { APP_ORIGIN, isInApp, isSignIn, isSafeExternal } = require('./policy');
+const crypto = require('crypto');
+const { APP_ORIGIN, isInApp, isSignIn, isSafeExternal, handbackCode, googleStartUrl } = require('./policy');
 
 const DEV = !app.isPackaged && process.env.SC_DEV === '1';
 const START_URL = process.env.SC_START_URL && DEV ? process.env.SC_START_URL : APP_ORIGIN + '/';
@@ -16,6 +17,11 @@ app.setAppUserModelId('com.supercharting.desktop');   // Windows notifications s
 if (app.isPackaged && process.argv.some((a) => /^--(remote-debugging-(port|pipe)|inspect(-brk)?|js-flags)\b/.test(a))) {
   app.exit(1);
 }
+
+// supercharting:// links (the Google sign-in hand-back) open this app. In development the exe is electron.exe, so the
+// script path is passed along.
+if (app.isPackaged) app.setAsDefaultProtocolClient('supercharting');
+else if (DEV && process.argv[1]) app.setAsDefaultProtocolClient('supercharting', process.execPath, [path.resolve(process.argv[1])]);
 
 // ---- single instance -------------------------------------------------------
 if (!app.requestSingleInstanceLock()) {
@@ -48,18 +54,53 @@ function openExternal(u) {
   if (isSafeExternal(u)) shell.openExternal(u).catch(() => {});
 }
 
+// ---- Google sign-in hand-back ----------------------------------------------
+// Google refuses sign-in inside embedded windows, so it runs in the system browser. The app makes a random verifier,
+// sends only its SHA-256 (the challenge) to the site, and keeps the verifier in memory. The browser comes back with
+// supercharting://auth?code=...; the app POSTs code + verifier, and the site sets the session cookie in this window.
+// A supercharting:// link the app did not ask for (no pending verifier) is ignored.
+let pending = null;                                   // { verifier, until }
+
+function startGoogle(signInUrl) {
+  const verifier = crypto.randomBytes(48).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  pending = { verifier, until: Date.now() + 10 * 60 * 1000 };
+  openExternal(googleStartUrl(signInUrl, challenge));
+}
+
+function handleDeepLink(u) {
+  const code = handbackCode(u);
+  if (!code || !win) return;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  if (!pending || pending.until < Date.now()) {
+    dialog.showMessageBox(win, { type: 'info', message: 'Please start Google sign-in from this app again.', detail: 'That sign-in link was not started here, or it is older than 10 minutes.' });
+    return;
+  }
+  const body = new URLSearchParams({ code, verifier: pending.verifier }).toString();
+  pending = null;                                     // one try per sign-in
+  win.loadURL(APP_ORIGIN + '/auth/desktop', {
+    postData: [{ type: 'rawData', bytes: Buffer.from(body) }],
+    extraHeaders: 'Content-Type: application/x-www-form-urlencoded',
+  });
+}
+
+const linkIn = (argv) => argv.find((a) => typeof a === 'string' && a.toLowerCase().startsWith('supercharting:'));
+
 function harden(contents) {
   // Links with target=_blank / window.open: never a second Electron window. Site pages open in this window,
   // everything else in the system browser.
   contents.setWindowOpenHandler(({ url }) => {
-    if (isInApp(url) && !isSignIn(url)) contents.loadURL(url);
+    if (isSignIn(url)) startGoogle(url);
+    else if (isInApp(url)) contents.loadURL(url);
     else openExternal(url);
     return { action: 'deny' };
   });
   const guard = (e, url) => {
     if (isInApp(url) && !isSignIn(url)) return;
     e.preventDefault();
-    openExternal(url);
+    if (isSignIn(url)) startGoogle(url);
+    else openExternal(url);
   };
   contents.on('will-navigate', guard);
   contents.on('will-redirect', guard);
@@ -177,8 +218,10 @@ function buildMenus() {
 
 app.on('web-contents-created', (_e, contents) => harden(contents));
 
-app.on('second-instance', () => {
+app.on('second-instance', (_e, argv) => {
   if (!win) return;
+  const link = linkIn(argv);
+  if (link) { handleDeepLink(link); return; }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -188,6 +231,8 @@ app.whenReady().then(() => {
   lockSession(session.defaultSession);
   buildMenus();
   createWindow();
+  const first = linkIn(process.argv);                 // started by a link while closed: no verifier, so this says "start again"
+  if (first) win.webContents.once('did-finish-load', () => handleDeepLink(first));
   setTimeout(() => checkForUpdates(false), 15000);
 });
 

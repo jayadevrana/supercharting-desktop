@@ -41,4 +41,24 @@ function isSafeExternal(u) {
   return !p.username && !p.password && !!p.hostname;
 }
 
-module.exports = { APP_ORIGIN, isInApp, isSignIn, isSafeExternal };
+// Google sign-in hand-back. The browser finishes Google sign-in, then opens supercharting://auth?code=<43 chars>.
+// Returns the code, or null for anything else (other hosts, paths, extra junk).
+function handbackCode(u) {
+  const p = parse(u);
+  if (!p || p.protocol !== 'supercharting:' || p.hostname !== 'auth' || p.username || p.password || p.port) return null;
+  if (p.pathname && p.pathname !== '/') return null;
+  const code = p.searchParams.get('code') || '';
+  return /^[A-Za-z0-9_-]{43}$/.test(code) && [...p.searchParams.keys()].length === 1 ? code : null;
+}
+
+// The browser URL that starts Google sign-in for the app: the site's own /auth/google plus the app's challenge.
+// Keeps the page's ?next= (a site path only).
+function googleStartUrl(signInUrl, challenge) {
+  const p = parse(signInUrl);
+  const next = p && p.searchParams.get('next');
+  const q = new URLSearchParams({ desktop: challenge });
+  if (next && next.startsWith('/') && !next.startsWith('//')) q.set('next', next);
+  return APP_ORIGIN + '/auth/google?' + q.toString();
+}
+
+module.exports = { APP_ORIGIN, isInApp, isSignIn, isSafeExternal, handbackCode, googleStartUrl };

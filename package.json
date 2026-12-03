@@ -1,7 +1,7 @@
 {
   "name": "supercharting-desktop",
   "productName": "SuperCharting",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "SuperCharting desktop app for Windows and Linux",
   "author": {
     "name": "SuperCharting",
@@ -77,7 +77,15 @@
     },
     "deb": {
       "artifactName": "SuperCharting-${version}-${arch}.${ext}"
-    }
+    },
+    "protocols": [
+      {
+        "name": "SuperCharting",
+        "schemes": [
+          "supercharting"
+        ]
+      }
+    ]
   },
   "devDependencies": {
     "@electron/fuses": "2.1.3",

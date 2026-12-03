@@ -1,4 +1,4 @@
-# SECURITY-CHECK — SuperCharting desktop 1.0.0
+# SECURITY-CHECK — SuperCharting desktop 1.0.1
 
 Checked 3 Dec 2026 on Windows 11 x64. "Test" = how it was proven: `npm test` (policy unit tests, 25 cases),
 `test/e2e.test.js` (17 checks in a real Electron window against the live site), or a check on the installed x64 build.
@@ -27,6 +27,7 @@ Checked 3 Dec 2026 on Windows 11 x64. "Test" = how it was proven: `npm test` (po
 | 20 | `npm audit` — build tools | ACCEPTED | 6 moderate: `minimatch` ReDoS inside electron-builder / @electron/asar. Never shipped; only our own glob patterns reach it. The fix is a forced major bump that breaks electron-builder. Re-check on each release |
 | 21 | Electron version | PASS | x64/arm64: Electron 45.6.0 (current). ia32: Electron 43.8.13 — Electron 44+ has no 32-bit Windows build; 43 is still inside Electron's three-major support window. When 46 ships, 43 leaves support: drop 32-bit or accept an unpatched runtime then |
 | 22 | Updates | PASS (by design) | electron-updater only reads the newest version number from the release feed over HTTPS; the user is sent to supercharting.com/download for the file. Nothing unsigned is downloaded or run silently |
+| 24 | Google sign-in hand-back (1.0.1) | PASS | browser URL carries only SHA-256 of a 64-char random verifier held in memory; the `supercharting://auth?code=` link is accepted only while a sign-in started in this app is pending (10 min), one try; the code is single-use, 2 min, burned on a wrong verifier, and the session it was minted for is dropped. A planted link can't sign the app into someone else's account. e2e: 6 checks; site: `tests/test_desktop_google_handback_1203.py` 20 checks |
 | 23 | Secrets | PASS | repo grep: no keys, tokens or passwords; the only token is the CI's own `github.token` |
 
 ## Code signing (not done, on purpose)
@@ -38,8 +39,9 @@ lists the SHA-256 of every file so users can check what they got (`Get-FileHash 
 
 ## Known limits
 
-- **Google sign-in finishes in the browser, not the app.** Google refuses sign-in inside embedded browsers, so the app hands
-  it to the system browser; the session cookie then lives in the browser. Email + password sign-in works inside the app.
-  A one-time hand-back (browser → `supercharting://` link → app) needs a small server-side change and is a follow-up.
+- **Google sign-in** runs in the system browser (Google refuses embedded windows), then hands back to the app through a
+  `supercharting://` link (1.0.1, needs the site's `/auth/desktop` route). If the browser blocks the link, the user clicks
+  "Open the SuperCharting app" on the page. The hand-back code lives in the site process's memory: a sign-in that spans
+  a server restart has to be started again.
 - Payment pages: checkout stays inside the app while on supercharting.com / cashfree.com. If a bank's 3-D Secure page is
   reached by a top-level redirect to another domain, it opens in the system browser instead.

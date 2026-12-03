@@ -59,6 +59,34 @@ const ok = (name, cond, info = '') => { results.push([cond ? 'PASS' : 'FAIL', na
   ok('Google sign-in opens in system browser', (await ext()).some((u) => /\/auth\/google/.test(u)), JSON.stringify(await ext()));
   ok('app window stays on site after sign-in click', win.url().startsWith('https://supercharting.com/'), win.url());
 
+  // Google hand-back: the browser URL carries only a challenge; a supercharting:// link brings back a code, and the app
+  // POSTs code + verifier (whose SHA-256 is the challenge) to the site in its own window
+  const { spawnSync } = require('child_process');
+  const crypto = require('crypto');
+  const start = (await ext()).find((u) => /\/auth\/google/.test(u)) || '';
+  const challenge = new URL(start, 'https://x').searchParams.get('desktop') || '';
+  ok('sign-in URL carries a 43-char challenge', /^https:\/\/supercharting\.com\/auth\/google\?desktop=[A-Za-z0-9_-]{43}(&|$)/.test(start), start);
+  await app.evaluate(({ dialog }) => { global.__dlg = []; dialog.showMessageBox = async (_w, o) => { global.__dlg.push(o.message); return { response: 0 }; }; });
+  const CODE = 'c'.repeat(43);
+  const posted = win.waitForRequest((r) => r.url() === 'https://supercharting.com/auth/desktop', { timeout: 20000 }).catch(() => null);
+  spawnSync(require('electron'), [path.join(__dirname, '..'), 'supercharting://auth?code=' + CODE], { timeout: 20000 });
+  const req = await posted;
+  const form = new URLSearchParams(req ? req.postData() || '' : '');
+  const verifier = form.get('verifier') || '';
+  ok('hand-back link makes the app POST to /auth/desktop', !!req && req.method() === 'POST', req ? req.method() : 'no request');
+  ok('POST carries the code from the link', form.get('code') === CODE, form.get('code'));
+  ok('verifier matches the challenge', !!verifier && crypto.createHash('sha256').update(verifier).digest('base64url') === challenge);
+  ok('verifier never left the app before', !start.includes(verifier));
+  await sleep(1500);
+  // the same link again (no sign-in pending now), and a malformed one: no POST, a "start again" note at most
+  const again = win.waitForRequest((r) => r.url().includes('/auth/desktop'), { timeout: 6000 }).catch(() => null);
+  spawnSync(require('electron'), [path.join(__dirname, '..'), 'supercharting://auth?code=' + CODE], { timeout: 20000 });
+  spawnSync(require('electron'), [path.join(__dirname, '..'), 'supercharting://evil?code=' + CODE], { timeout: 20000 });
+  ok('unrequested link does not sign in', !(await again));
+  const dlg = await app.evaluate(() => global.__dlg.slice());
+  ok('unrequested link shows "start again"', dlg.length === 1 && /start Google sign-in/.test(dlg[0]), JSON.stringify(dlg));
+  await win.goto(before).catch(() => {});
+
   // permissions
   const perms = await win.evaluate(async () => {
     const n = await Notification.requestPermission();
@@ -73,7 +101,6 @@ const ok = (name, cond, info = '') => { results.push([cond ? 'PASS' : 'FAIL', na
   ok('clipboard read denied', perms.clip.startsWith('denied'), perms.clip);
 
   // a second launch hands focus to the first and exits
-  const { spawnSync } = require('child_process');
   const t = Date.now();
   const r2 = spawnSync(require('electron'), [path.join(__dirname, '..')], { timeout: 20000 });
   ok('single instance: second launch exits', r2.status === 0 && Date.now() - t < 20000, 'status ' + r2.status);
